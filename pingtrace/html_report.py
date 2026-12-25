@@ -1,4 +1,5 @@
 import csv
+from html import escape
 from pathlib import Path
 from typing import Iterable, Dict
 
@@ -23,10 +24,10 @@ def generate_html_report(csv_path: str, html_path: str) -> None:
     # Build HTML table header from CSV fieldnames
     fieldnames = list(rows[0].keys())
 
-    table_headers = "".join(f"<th>{name}</th>" for name in fieldnames)
+    table_headers = "".join(f"<th>{escape(name)}</th>" for name in fieldnames)
     table_rows = ""
     for r in rows:
-        tds = "".join(f"<td>{r[name]}</td>" for name in fieldnames)
+        tds = "".join(f"<td>{escape(r[name])}</td>" for name in fieldnames)
         table_rows += f"<tr>{tds}</tr>\n"
 
     html_content = f"""<!DOCTYPE html>
