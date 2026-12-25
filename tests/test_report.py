@@ -58,7 +58,9 @@ class CliTests(unittest.TestCase):
         [row] = json.loads(self.json.read_text(encoding="utf-8"))
         with self.csv.open(newline="") as f:
             [csv_row] = csv.DictReader(f)
-        self.assertEqual({k: str(value) for k, value in row.items()}, csv_row)
+        self.assertEqual(list(row), COLUMNS)
+        for name in COLUMNS[1:]:  # each file is stamped when it is written, so the times differ slightly
+            self.assertEqual(str(row[name]), csv_row[name])
         self.assertEqual((row["received"], row["packet_loss_percent"]), (3, 25.0))
 
     def test_json_only(self):
