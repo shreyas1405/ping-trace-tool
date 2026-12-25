@@ -40,6 +40,23 @@ write_ping_csv("ping_report.csv", results)
 Each result dictionary must contain the keys `host`, `sent`, `received`, `packet_loss`, `min_rtt`, `avg_rtt`, and `max_rtt`, which are then transformed into the structured CSV format described above.
 
 
+### JSON output
+
+`--json FILE` writes the same fields as a JSON list, with numbers as numbers. It can be combined with `--csv` and `--html`:
+
+```bash
+python nettool.py --ping --count 10 --csv report.csv --json report.json --html report.html 192.0.2.1
+```
+
+Hosts must be valid hostnames or IP addresses. Values starting with `-` are rejected, `--count` accepts 1 to 1000 and `--max-hops` 1 to 255.
+
+### Tests
+
+```bash
+pip install -r requirements.txt pytest
+python -m pytest   # ping is mocked, nothing is sent
+```
+
 ## Comparison summary for multiple destinations
 
 When pinging multiple hosts, the tool automatically computes and displays a comparison summary showing:

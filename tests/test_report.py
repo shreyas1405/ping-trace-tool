@@ -2,6 +2,7 @@
 import contextlib
 import csv
 import io
+import json
 import tempfile
 import unittest
 from datetime import datetime, timedelta
@@ -11,6 +12,7 @@ from unittest import mock
 
 import nettool
 from pingtrace.html_report import generate_html_report
+from pingtrace.validation import valid_host
 
 COLUMNS = ["timestamp", "host", "sent", "received", "packet_loss_percent",
            "min_rtt_ms", "avg_rtt_ms", "max_rtt_ms"]
@@ -26,12 +28,12 @@ class CliTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.csv, self.html = Path(folder.name) / "out.csv", Path(folder.name) / "out.html"
+        self.csv, self.html, self.json = (Path(folder.name) / f"out.{kind}" for kind in ("csv", "html", "json"))
 
     def run_cli(self, *args):
         with mock.patch("sys.argv", ["nettool.py", *args]), \
                 mock.patch("pingtrace.ping.ping", side_effect=fake_ping) as ping, \
-                contextlib.redirect_stdout(io.StringIO()):
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             nettool.main()
         return ping
 
@@ -50,6 +52,42 @@ class CliTests(unittest.TestCase):
         self.assertIn("Total hosts: 2", page)
         for text in (*COLUMNS, "192.0.2.1", "192.0.2.2"):
             self.assertIn(text, page)
+
+    def test_json_matches_csv_and_keeps_numbers(self):
+        self.run_cli("--ping", "--count", "4", "--csv", str(self.csv), "--json", str(self.json), "192.0.2.2")
+        [row] = json.loads(self.json.read_text(encoding="utf-8"))
+        with self.csv.open(newline="") as f:
+            [csv_row] = csv.DictReader(f)
+        self.assertEqual({k: str(value) for k, value in row.items()}, csv_row)
+        self.assertEqual((row["received"], row["packet_loss_percent"]), (3, 25.0))
+
+    def test_json_only(self):
+        self.run_cli("--ping", "--json", str(self.json), "192.0.2.1")
+        self.assertTrue(self.json.exists())
+        self.assertFalse(self.csv.exists())
+
+    def test_option_like_and_malformed_hosts_never_reach_ping(self):
+        for host in ("-f", "--flood", "-oProxyCommand=x", "a..b", "host;reboot", "$(id)", "a b", "x.-y", "a" * 64, "", "."):
+            with self.subTest(host), mock.patch("nettool.ping_host") as ping:
+                with self.assertRaises(SystemExit):
+                    self.run_cli("--ping", "--", host)
+                ping.assert_not_called()
+
+    def test_ordinary_hosts_are_accepted(self):
+        for host in ("192.0.2.1", "2001:db8::1", "example.com", "example.com.", "my_host", "xn--bcher-kva.example",
+                     "b\u00fccher.example", "srv-01"):
+            with self.subTest(host):
+                self.assertEqual(valid_host(host), host)
+
+    def test_counts_out_of_range_are_refused(self):
+        for args in (("--ping", "--count", "0"), ("--ping", "--count", "x"), ("--trace", "--max-hops", "256")):
+            with self.subTest(args), self.assertRaises(SystemExit):
+                self.run_cli(*args, "192.0.2.1")
+
+    def test_html_report_escapes_csv_content(self):
+        self.csv.write_text("host\n<script>alert(1)</script>\n", encoding="utf-8")
+        generate_html_report(str(self.csv), str(self.html))
+        self.assertNotIn("<script>", self.html.read_text(encoding="utf-8"))
 
     def test_csv_only(self):
         self.run_cli("--ping", "--csv", str(self.csv), "192.0.2.1")
